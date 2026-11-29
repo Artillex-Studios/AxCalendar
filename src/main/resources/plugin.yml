@@ -6,3 +6,11 @@ folia-supported: true
 
 softdepend:
   - PlaceholderAPI
+
+permissions:
+  axcalendar.admin:
+    description: Allows reloading and resetting the calendar
+    default: op
+  axcalendar.update-notify:
+    description: Notifies about new versions on join
+    default: op

@@ -1,8 +1,10 @@
 package com.artillexstudios.axcalendar.commands.subcommands;
 
 import com.artillexstudios.axapi.utils.StringUtils;
+import com.artillexstudios.axcalendar.gui.GuiUpdater;
 import com.artillexstudios.axcalendar.gui.data.MenuManager;
 import com.artillexstudios.axcalendar.utils.CalendarUtils;
+import com.artillexstudios.axcalendar.utils.UpdateNotifier;
 import org.bukkit.Bukkit;
 import org.bukkit.command.CommandSender;
 import org.jetbrains.annotations.NotNull;
@@ -46,6 +48,8 @@ public enum Reload {
 
         CalendarUtils.reload();
         MenuManager.reload();
+        GuiUpdater.start();
+        UpdateNotifier.reload();
 
         Bukkit.getConsoleSender().sendMessage(StringUtils.formatToString("&#FF0055╚ &#FF0055Successful reload!"));
         MESSAGEUTILS.sendLang(sender, "reload.success");

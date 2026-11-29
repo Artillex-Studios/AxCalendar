@@ -3,7 +3,8 @@
 prefix: "<gradient:#FF0055:#FF0000><b>AxCalendar</b></gradient> &7» "
 
 database:
-  # h2, mysql, postgresql
+  # h2, sqlite, mysql, postgresql
+  # requires a restart to update
   type: "h2"
 
   # you only need to touch these when using mysql/postgresql
@@ -13,8 +14,8 @@ database:
   username: admin
   password: 'admin'
   pool:
-    maximum-pool-size: 10
-    minimum-idle: 10
+    maximum-pool-size: 3
+    minimum-idle: 1
     maximum-lifetime: 1800000
     keepalive-time: 0
     connection-timeout: 5000

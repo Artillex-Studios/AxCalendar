@@ -5,12 +5,15 @@ import com.artillexstudios.axapi.dependencies.DependencyManagerWrapper;
 import com.artillexstudios.axapi.libraries.Library;
 import com.artillexstudios.axapi.libraries.Relocation;
 import com.artillexstudios.axapi.utils.file.FileUtils;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.jetbrains.annotations.NotNull;
 
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Locale;
 
 public enum Libraries {
 
@@ -28,35 +31,39 @@ public enum Libraries {
     private final Library library;
 
     public static void load(AxPlugin plugin, DependencyManagerWrapper manager) {
-        // remove legacy libs
-        File libs = new File(plugin.getDataFolder(), "libs");
-        if (libs.exists()) {
-            FileUtils.deleteNested(libs.toPath());
+        final File legacyLibraries = new File(plugin.getDataFolder(), "libs");
+        if (legacyLibraries.exists()) {
+            FileUtils.deleteNested(legacyLibraries.toPath());
         }
 
-        for (Libraries lib : Libraries.values()) {
-            for (Relocation relocation : lib.relocations()) {
+        for (Libraries library : required(databaseType(plugin))) {
+            for (Relocation relocation : library.relocations) {
                 manager.relocate(relocation);
             }
-            FetchResult result = lib.fetchLibrary();
-            if (result.exception()) break;
-            manager.dependency(result.library());
+            manager.dependency(library.library);
         }
     }
 
-    public record FetchResult(Library library, boolean exception) {}
+    @NotNull
+    private static String databaseType(@NotNull AxPlugin plugin) {
+        final File configFile = new File(plugin.getDataFolder(), "config.yml");
+        if (!configFile.isFile()) return "h2";
+        final String type = YamlConfiguration.loadConfiguration(configFile).getString("database.type", "h2");
+        return type == null ? "h2" : type.trim().toLowerCase(Locale.ROOT);
+    }
 
     @NotNull
-    public FetchResult fetchLibrary() {
-        return new FetchResult(this.library, false);
+    private static EnumSet<Libraries> required(@NotNull String databaseType) {
+        return switch (databaseType) {
+            case "mysql" -> EnumSet.of(MYSQL_CONNECTOR, HIKARICP);
+            case "postgresql" -> EnumSet.of(POSTGRESQL, HIKARICP);
+            case "sqlite" -> EnumSet.of(SQLITE_JDBC);
+            default -> EnumSet.of(H2_JDBC);
+        };
     }
 
     private static Relocation relocation(String from, String to) {
         return new Relocation(from.replace("{}", "."), to);
-    }
-
-    public List<Relocation> relocations() {
-        return this.relocations;
     }
 
     Libraries(String lib, Relocation... relocation) {

@@ -1,34 +1,43 @@
 package com.artillexstudios.axcalendar.gui;
 
+import com.artillexstudios.axcalendar.AxCalendar;
 import com.artillexstudios.axcalendar.gui.impl.CalendarGui;
 
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.logging.Level;
 
 import static com.artillexstudios.axcalendar.AxCalendar.CONFIG;
 
 public class GuiUpdater {
-    private static ScheduledExecutorService service = null;
+    private static ScheduledExecutorService service;
 
-    public static void start() {
-        if (service != null) service.shutdown();
-        if (CONFIG.getInt("update-gui", 20) == -1) return;
+    public static synchronized void start() {
+        stop();
+        final int ticks = CONFIG.getInt("update-gui", 20);
+        if (ticks <= 0) return;
 
-        service = Executors.newSingleThreadScheduledExecutor();
-        service.scheduleAtFixedRate(() -> {
+        final long periodMillis = Math.max(50L, ticks * 50L);
+        service = Executors.newSingleThreadScheduledExecutor(runnable -> {
+            final Thread thread = new Thread(runnable, "AxCalendar-GuiUpdater");
+            thread.setDaemon(true);
+            return thread;
+        });
+        service.scheduleWithFixedDelay(() -> {
             try {
                 for (CalendarGui gui : CalendarGui.getOpenMenus()) {
                     gui.open();
                 }
-            } catch (Exception ex) {
-                ex.printStackTrace();
+            } catch (RuntimeException exception) {
+                AxCalendar.getInstance().getLogger().log(Level.WARNING, "Failed to refresh calendar menus", exception);
             }
-        }, 1, CONFIG.getInt("update-gui", 20) / 20, TimeUnit.SECONDS);
+        }, periodMillis, periodMillis, TimeUnit.MILLISECONDS);
     }
 
-    public static void stop() {
+    public static synchronized void stop() {
         if (service == null) return;
-        service.shutdown();
+        service.shutdownNow();
+        service = null;
     }
 }

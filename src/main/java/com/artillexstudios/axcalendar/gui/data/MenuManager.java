@@ -2,11 +2,12 @@ package com.artillexstudios.axcalendar.gui.data;
 
 import com.artillexstudios.axapi.libs.boostedyaml.block.implementation.Section;
 import com.artillexstudios.axapi.utils.ItemBuilder;
+import com.artillexstudios.axcalendar.AxCalendar;
 import com.artillexstudios.axcalendar.gui.GuiFrame;
 import com.artillexstudios.axcalendar.gui.impl.CalendarGui;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 
-import java.util.ArrayList;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ConcurrentHashMap;
 
 import static com.artillexstudios.axcalendar.AxCalendar.MENU;
@@ -16,9 +17,7 @@ public class MenuManager {
     private static final ConcurrentHashMap<Integer, Day> days = new ConcurrentHashMap<>();
 
     public static void reload() {
-        for (CalendarGui gui : CalendarGui.getOpenMenus()) {
-            gui.getGui().close(gui.getPlayer());
-        }
+        CalendarGui.closeAll();
 
         days.clear();
         for (String route : MENU.getBackingDocument().getRoutesAsStrings(false)) {
@@ -35,15 +34,20 @@ public class MenuManager {
 
             var slots = GuiFrame.getSlots(s.getStringList("slot"));
 
+            if (slots.size() < dayNum.size()) {
+                AxCalendar.getInstance().getLogger().warning("menu.yml section '" + route + "' has " + dayNum.size() + " days but only " + slots.size() + " slots, extra days were skipped");
+            }
+
             int idx = 0;
             for (Integer i : dayNum) {
+                if (idx >= slots.size()) break;
                 Day day = new Day(i,
                         ItemBuilder.create(claimable).get(),
                         ItemBuilder.create(claimed).get(),
                         ItemBuilder.create(unclaimable).get(),
                         ItemBuilder.create(expired).get(),
                         slots.getInt(idx),
-                        new ArrayList<>()
+                        new CopyOnWriteArrayList<>()
                 );
                 days.put(i, day);
                 idx++;

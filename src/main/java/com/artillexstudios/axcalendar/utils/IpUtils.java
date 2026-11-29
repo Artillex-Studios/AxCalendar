@@ -4,27 +4,22 @@ import org.bukkit.entity.Player;
 import org.jetbrains.annotations.NotNull;
 
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
+import java.util.Arrays;
 
 public class IpUtils {
+    public static final int UNKNOWN = 0;
 
-    public static int ipToInt(@NotNull InetAddress inetAddress) {
-        try {
-            return ByteBuffer.wrap(inetAddress.getAddress()).getInt();
-        } catch (Exception ex) {
-            ex.printStackTrace();
-        }
+    public static int ipKey(@NotNull Player player) {
+        final InetSocketAddress socketAddress = player.getAddress();
+        if (socketAddress == null) return UNKNOWN;
+        final InetAddress address = socketAddress.getAddress();
+        if (address == null) return UNKNOWN;
 
-        return 0;
-    }
-
-    public static int ipToInt(@NotNull Player player) {
-        try {
-            return ByteBuffer.wrap(player.getAddress().getAddress().getAddress()).getInt();
-        } catch (Exception ex) {
-            ex.printStackTrace();
-        }
-
-        return 0;
+        final byte[] bytes = address.getAddress();
+        if (bytes.length == 4) return ByteBuffer.wrap(bytes).getInt();
+        final int key = Arrays.hashCode(Arrays.copyOf(bytes, 8));
+        return key == UNKNOWN ? 1 : key;
     }
 }

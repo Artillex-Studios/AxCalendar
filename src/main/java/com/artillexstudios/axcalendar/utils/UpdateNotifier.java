@@ -27,8 +27,8 @@ public class UpdateNotifier implements Listener {
     private static String updateNotifier;
 
     private final String current;
-    private String latest = null;
-    private boolean newest = true;
+    private volatile String latest = null;
+    private volatile boolean newest = true;
 
     public static void init(Config config, Config lang) {
         UpdateNotifier.config = config;
@@ -94,23 +94,31 @@ public class UpdateNotifier implements Listener {
         }
     }
 
-    public String getLatest() {
-        return latest;
-    }
-
     public boolean isOutdated(String current) {
-        if (latest == null) return false;
-        String[] parts1 = latest.split("\\.");
-        String[] parts2 = current.split("\\.");
-        for (int i = 0; i < 3; i++) {
-            int num1 = Integer.parseInt(parts1[i]);
-            int num2 = Integer.parseInt(parts2[i]);
-            if (num1 > num2) {
-                return true;
-            } else if (num1 < num2) {
-                return false;
-            }
+        final String latestVersion = latest;
+        if (latestVersion == null) return false;
+        final int[] latestParts = versionParts(latestVersion);
+        final int[] currentParts = versionParts(current);
+        if (latestParts == null || currentParts == null) return false;
+        for (int index = 0; index < latestParts.length; index++) {
+            if (latestParts[index] != currentParts[index]) return latestParts[index] > currentParts[index];
         }
         return false;
+    }
+
+    @Nullable
+    private static int[] versionParts(@Nullable String version) {
+        if (version == null) return null;
+        final String[] parts = version.trim().split("[.-]");
+        final int[] numbers = new int[3];
+        for (int index = 0; index < numbers.length; index++) {
+            if (index >= parts.length) break;
+            try {
+                numbers[index] = Integer.parseInt(parts[index]);
+            } catch (NumberFormatException exception) {
+                return index == 0 ? null : numbers;
+            }
+        }
+        return numbers;
     }
 }
