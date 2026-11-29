@@ -1,28 +1,49 @@
 package com.artillexstudios.axcalendar.utils;
 
+import com.artillexstudios.axcalendar.AxCalendar;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.time.Clock;
+import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Month;
+import java.time.YearMonth;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
-import java.time.format.TextStyle;
 import java.util.Locale;
 
 import static com.artillexstudios.axcalendar.AxCalendar.CONFIG;
 
 public class CalendarUtils {
-    private static ZoneId zoneId;
-    private static int offset;
+    private static volatile ZoneId zoneId = ZoneId.systemDefault();
+    private static volatile int offset;
+    private static volatile Month fixedMonth;
 
     public static void reload() {
-        if (!CONFIG.getString("timezone", "").isEmpty()) {
-            zoneId = ZoneId.of(CONFIG.getString("timezone", ""));
-        } else {
-            zoneId = ZoneId.systemDefault();
+        final String timezone = CONFIG.getString("timezone", "");
+        ZoneId configuredZone = ZoneId.systemDefault();
+        if (timezone != null && !timezone.isBlank()) {
+            try {
+                configuredZone = ZoneId.of(timezone);
+            } catch (DateTimeException exception) {
+                AxCalendar.getInstance().getLogger().warning("Invalid timezone '" + timezone + "' in config.yml, using the server default");
+            }
         }
+        zoneId = configuredZone;
         offset = CONFIG.getInt("timezone-offset", 0);
+        fixedMonth = parseMonth(CONFIG.getString("month", "DECEMBER"));
+    }
+
+    @Nullable
+    private static Month parseMonth(@Nullable String month) {
+        if (month == null || month.isBlank() || month.equalsIgnoreCase("AUTO")) return null;
+        try {
+            return Month.valueOf(month.trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException exception) {
+            AxCalendar.getInstance().getLogger().warning("Invalid month '" + month + "' in config.yml, using AUTO");
+            return null;
+        }
     }
 
     public static int getDayOfMonth() {
@@ -31,21 +52,30 @@ public class CalendarUtils {
 
     @NotNull
     public static ZonedDateTime getZonedDateTime() {
-        ZonedDateTime zdt = ZonedDateTime.now(Clock.system(zoneId));
-        zdt = zdt.plusHours(offset);
-        return zdt;
+        return ZonedDateTime.now(Clock.system(zoneId)).plusHours(offset);
+    }
+
+    @NotNull
+    private static YearMonth activeMonth(@NotNull ZonedDateTime now) {
+        final Month month = fixedMonth;
+        return month == null ? YearMonth.from(now) : YearMonth.of(now.getYear(), month);
     }
 
     public static boolean isSameMonth() {
-        final String month = CONFIG.getString("month", "DECEMBER");
-        return month.equalsIgnoreCase("AUTO") || getZonedDateTime().getMonth().getDisplayName(TextStyle.FULL, Locale.US).equalsIgnoreCase(month);
+        final Month month = fixedMonth;
+        return month == null || getZonedDateTime().getMonth() == month;
+    }
+
+    @NotNull
+    public static String getPeriod() {
+        return activeMonth(getZonedDateTime()).toString();
     }
 
     public static long getMilisUntilDay(int day) {
-        final String monthStr = CONFIG.getString("month", "DECEMBER");
-        Month month = monthStr.equalsIgnoreCase("AUTO") ? getZonedDateTime().getMonth() : Month.valueOf(monthStr);
-        final ZonedDateTime startOfTomorrow = getZonedDateTime().withMonth(month.getValue()).withDayOfMonth(day).toLocalDate().atStartOfDay(zoneId);
-        final Duration duration = Duration.between(getZonedDateTime(), startOfTomorrow);
-        return duration.toMillis();
+        final ZonedDateTime now = getZonedDateTime();
+        final YearMonth month = activeMonth(now);
+        if (day < 1 || day > month.lengthOfMonth()) return -1;
+        final ZonedDateTime start = month.atDay(day).atStartOfDay(now.getZone());
+        return Duration.between(now, start).toMillis();
     }
 }

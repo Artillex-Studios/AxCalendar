@@ -5,7 +5,6 @@ import com.artillexstudios.axapi.reflection.ClassUtils;
 import com.artillexstudios.axapi.utils.ItemBuilder;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
-import org.jetbrains.annotations.Contract;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.Map;
@@ -13,10 +12,8 @@ import java.util.Optional;
 
 public class ItemBuilderUtil {
 
-    @NotNull
-    @Contract("_ -> new")
-    public static ItemBuilder newBuilder(@NotNull Section section) {
-        return newBuilder(section, Map.of());
+    private static final class PlaceholderApiPresence {
+        private static final boolean PRESENT = ClassUtils.INSTANCE.classExists("me.clip.placeholderapi.PlaceholderAPI");
     }
 
     @NotNull
@@ -24,14 +21,14 @@ public class ItemBuilderUtil {
         final ItemBuilder builder = ItemBuilder.create(section);
 
         section.getOptionalString("name").ifPresent((name) -> {
-            if (ClassUtils.INSTANCE.classExists("me.clip.placeholderapi.PlaceholderAPI")) {
+            if (PlaceholderApiPresence.PRESENT) {
                 name = me.clip.placeholderapi.PlaceholderAPI.setPlaceholders(null, name);
             }
             builder.setName(name, replacements);
         });
 
         section.getOptionalStringList("lore").ifPresent((lore) -> {
-            if (ClassUtils.INSTANCE.classExists("me.clip.placeholderapi.PlaceholderAPI")) {
+            if (PlaceholderApiPresence.PRESENT) {
                 lore = me.clip.placeholderapi.PlaceholderAPI.setPlaceholders(null, lore);
             }
             builder.setLore(lore, replacements);
@@ -40,18 +37,12 @@ public class ItemBuilderUtil {
         return builder;
     }
 
-    @NotNull
-    @Contract("_ -> new")
-    public static ItemBuilder newBuilder(@NotNull ItemStack itemStack) {
-        return ItemBuilder.create(itemStack);
-    }
-
     public static ItemStack parse(@NotNull ItemStack item, Map<String, String> replacements) {
         ItemMeta meta = item.getItemMeta();
         if (meta == null) return item;
 
         Optional.of(meta.getDisplayName()).ifPresent((name) -> {
-            if (ClassUtils.INSTANCE.classExists("me.clip.placeholderapi.PlaceholderAPI")) {
+            if (PlaceholderApiPresence.PRESENT) {
                 name = me.clip.placeholderapi.PlaceholderAPI.setPlaceholders(null, name);
             }
             for (Map.Entry<String, String> e : replacements.entrySet()) {
@@ -61,7 +52,7 @@ public class ItemBuilderUtil {
         });
 
         Optional.ofNullable(meta.getLore()).ifPresent((lore) -> {
-            if (ClassUtils.INSTANCE.classExists("me.clip.placeholderapi.PlaceholderAPI")) {
+            if (PlaceholderApiPresence.PRESENT) {
                 lore = me.clip.placeholderapi.PlaceholderAPI.setPlaceholders(null, lore);
             }
             for (Map.Entry<String, String> e : replacements.entrySet()) {

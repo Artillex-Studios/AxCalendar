@@ -22,15 +22,18 @@ import com.artillexstudios.axcalendar.database.impl.PostgreSQL;
 import com.artillexstudios.axcalendar.database.impl.SQLite;
 import com.artillexstudios.axcalendar.gui.GuiUpdater;
 import com.artillexstudios.axcalendar.gui.data.MenuManager;
+import com.artillexstudios.axcalendar.gui.impl.CalendarGui;
 import com.artillexstudios.axcalendar.hooks.PlaceholderAPIParser;
 import com.artillexstudios.axcalendar.hooks.Placeholders;
 import com.artillexstudios.axcalendar.libraries.Libraries;
+import com.artillexstudios.axcalendar.rewards.RewardDelivery;
 import com.artillexstudios.axcalendar.utils.CalendarUtils;
 import com.artillexstudios.axcalendar.utils.UpdateNotifier;
 import org.bstats.bukkit.Metrics;
 import org.bukkit.Bukkit;
 
 import java.io.File;
+import java.util.Locale;
 
 public final class AxCalendar extends AxPlugin {
     public static Config CONFIG;
@@ -83,7 +86,7 @@ public final class AxCalendar extends AxPlugin {
         CalendarUtils.reload();
         MenuManager.reload();
 
-        switch (CONFIG.getString("database.type").toLowerCase()) {
+        switch (CONFIG.getString("database.type", "h2").trim().toLowerCase(Locale.ROOT)) {
             case "sqlite" -> database = new SQLite();
             case "mysql" -> database = new MySQL();
             case "postgresql" -> database = new PostgreSQL();
@@ -99,6 +102,7 @@ public final class AxCalendar extends AxPlugin {
             placeholderParser = new Placeholders() {};
         }
 
+        getServer().getPluginManager().registerEvents(new RewardDelivery(), this);
         GuiUpdater.start();
 
         metrics = new AxMetrics(this, 21);
@@ -113,8 +117,10 @@ public final class AxCalendar extends AxPlugin {
     @Override
     public void disable() {
         if (metrics != null) metrics.cancel();
-        database.disable();
         GuiUpdater.stop();
+        CalendarGui.closeAll();
+        if (threadedQueue != null) threadedQueue.stop();
+        if (database != null) database.disable();
     }
 
     @Override

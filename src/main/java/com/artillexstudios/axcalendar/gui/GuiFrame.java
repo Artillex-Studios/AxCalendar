@@ -4,6 +4,7 @@ import com.artillexstudios.axapi.config.Config;
 import com.artillexstudios.axapi.libs.boostedyaml.block.implementation.Section;
 import com.artillexstudios.axapi.utils.NumberUtils;
 import com.artillexstudios.axapi.utils.StringUtils;
+import com.artillexstudios.axcalendar.AxCalendar;
 import com.artillexstudios.axcalendar.utils.ItemBuilderUtil;
 import dev.triumphteam.gui.components.GuiAction;
 import dev.triumphteam.gui.guis.BaseGui;
@@ -36,19 +37,27 @@ public class GuiFrame {
         this.player = player;
     }
 
-    public static IntArrayList getSlots(List<String> s) {
+    public static IntArrayList getSlots(List<String> slotDefinitions) {
         final IntArrayList slots = new IntArrayList();
+        if (slotDefinitions == null) return slots;
 
-        for (String str : s) {
-            if (NumberUtils.isInt(str)) {
-                slots.add(Integer.parseInt(str));
-            } else {
-                String[] split = str.split("-");
-                int min = Integer.parseInt(split[0]);
-                int max = Integer.parseInt(split[1]);
-                for (int i = min; i <= max; i++) {
-                    slots.add(i);
+        for (String definition : slotDefinitions) {
+            if (definition == null || definition.isBlank()) continue;
+            final String trimmed = definition.trim();
+            try {
+                if (NumberUtils.isInt(trimmed)) {
+                    slots.add(Integer.parseInt(trimmed));
+                    continue;
                 }
+                final String[] range = trimmed.split("-", 2);
+                if (range.length != 2) throw new NumberFormatException(trimmed);
+                final int min = Integer.parseInt(range[0].trim());
+                final int max = Integer.parseInt(range[1].trim());
+                for (int slot = min; slot <= max; slot++) {
+                    slots.add(slot);
+                }
+            } catch (NumberFormatException exception) {
+                AxCalendar.getInstance().getLogger().warning("Invalid slot or day definition '" + definition + "', it was skipped");
             }
         }
 
@@ -58,11 +67,6 @@ public class GuiFrame {
     public void setGui(BaseGui gui) {
         this.gui = gui;
         for (String str : file.getBackingDocument().getRoutesAsStrings(false)) createItem(str);
-    }
-
-    @NotNull
-    public Config getFile() {
-        return file;
     }
 
     protected ItemStack buildItem(@NotNull String key) {
@@ -113,8 +117,5 @@ public class GuiFrame {
         newLore.addAll(StringUtils.formatListToString(Arrays.asList(lore)));
         meta.setLore(newLore);
         item.setItemMeta(meta);
-    }
-
-    public void updateTitle() {
     }
 }

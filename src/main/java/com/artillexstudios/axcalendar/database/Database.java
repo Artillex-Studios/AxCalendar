@@ -1,11 +1,10 @@
 package com.artillexstudios.axcalendar.database;
 
-import com.artillexstudios.axcalendar.gui.data.Day;
-import org.bukkit.OfflinePlayer;
-import org.bukkit.entity.Player;
+import it.unimi.dsi.fastutil.ints.IntSet;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 public interface Database {
@@ -14,13 +13,19 @@ public interface Database {
 
     void setup();
 
-    void claim(@NotNull Player player, Day day);
+    boolean claim(@NotNull UUID uuid, @NotNull String period, int day, int ipKey);
 
-    boolean isClaimed(@NotNull Player player, Day day);
+    @Nullable
+    IntSet claimedDays(@NotNull UUID uuid, @NotNull String period);
 
-    int countIps(@NotNull Player player, Day day);
+    int countIps(@NotNull String period, int day, int ipKey);
 
-    void reset(@NotNull OfflinePlayer player);
+    boolean reset(@NotNull UUID uuid);
+
+    @NotNull
+    List<PendingReward> pendingRewards(@NotNull UUID uuid);
+
+    void removePendingReward(@NotNull UUID uuid, @NotNull PendingReward reward);
 
     void disable();
 }
