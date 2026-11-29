@@ -1,15 +1,14 @@
 package com.artillexstudios.axcalendar.gui.impl;
 
 import com.artillexstudios.axapi.scheduler.Scheduler;
-import com.artillexstudios.axapi.utils.ContainerUtils;
-import com.artillexstudios.axapi.utils.ItemBuilder;
 import com.artillexstudios.axapi.utils.StringUtils;
 import com.artillexstudios.axcalendar.AxCalendar;
+import com.artillexstudios.axcalendar.database.PendingReward;
 import com.artillexstudios.axcalendar.enums.ClaimStatus;
 import com.artillexstudios.axcalendar.gui.GuiFrame;
 import com.artillexstudios.axcalendar.gui.data.Day;
 import com.artillexstudios.axcalendar.gui.data.MenuManager;
-import com.artillexstudios.axcalendar.gui.data.Reward;
+import com.artillexstudios.axcalendar.rewards.RewardDelivery;
 import com.artillexstudios.axcalendar.utils.CalendarUtils;
 import com.artillexstudios.axcalendar.utils.IpUtils;
 import com.artillexstudios.axcalendar.utils.ItemBuilderUtil;
@@ -19,14 +18,15 @@ import com.artillexstudios.axcalendar.utils.TimeUtils;
 import dev.triumphteam.gui.guis.Gui;
 import dev.triumphteam.gui.guis.GuiItem;
 import it.unimi.dsi.fastutil.ints.IntSet;
-import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -41,13 +41,15 @@ import static com.artillexstudios.axcalendar.AxCalendar.MESSAGEUTILS;
 
 public class CalendarGui extends GuiFrame {
     private static final Set<CalendarGui> openMenus = ConcurrentHashMap.newKeySet();
+    private static final Map<ItemStack, Boolean> timeTemplates = Collections.synchronizedMap(new IdentityHashMap<>());
 
     private final Gui gui;
     private final AtomicBoolean refreshing = new AtomicBoolean(false);
     private final AtomicBoolean refreshQueued = new AtomicBoolean(false);
-    private final AtomicBoolean claiming = new AtomicBoolean(false);
+    private final Set<Integer> claimingDays = ConcurrentHashMap.newKeySet();
     private volatile boolean opened;
     private volatile boolean closed;
+    private final Map<Integer, String> renderedStates = new ConcurrentHashMap<>();
 
     public CalendarGui(Player player) {
         super(MENU, player);
@@ -77,6 +79,24 @@ public class CalendarGui extends GuiFrame {
         for (CalendarGui menu : openMenus) {
             if (menu.player.getUniqueId().equals(uuid)) menu.open();
         }
+    }
+
+    public static void clearTemplateCache() {
+        timeTemplates.clear();
+    }
+
+    private static boolean usesTime(@NotNull ItemStack template) {
+        return timeTemplates.computeIfAbsent(template, item -> {
+            final ItemMeta meta = item.getItemMeta();
+            if (meta == null) return false;
+            if (meta.hasDisplayName() && meta.getDisplayName().contains("%time%")) return true;
+            final List<String> lore = meta.getLore();
+            if (lore == null) return false;
+            for (String line : lore) {
+                if (line.contains("%time%")) return true;
+            }
+            return false;
+        });
     }
 
     public static void closeAll() {
@@ -138,10 +158,7 @@ public class CalendarGui extends GuiFrame {
 
     private void show() {
         if (closed || !player.isOnline()) return;
-        if (opened) {
-            gui.update();
-            return;
-        }
+        if (opened) return;
         opened = true;
         openMenus.add(this);
         gui.open(player);
@@ -150,22 +167,32 @@ public class CalendarGui extends GuiFrame {
     private void render(@Nullable IntSet claimedDays) {
         for (Map.Entry<Integer, Day> entry : MenuManager.getDays().entrySet()) {
             final Day day = entry.getValue();
+            final ClaimStatus status = getClaimStatus(day, claimedDays);
+            final ItemStack template = switch (status) {
+                case CLAIMED -> day.claimed();
+                case CLAIMABLE -> day.claimable();
+                case UNCLAIMABLE -> day.unclaimable();
+                case EXPIRED -> day.expired();
+            };
+            final String time = usesTime(template) ? TimeUtils.fancyTime(CalendarUtils.getMilisUntilDay(entry.getKey())) : "";
+            final String state = status.name() + '|' + time;
+            if (state.equals(renderedStates.put(day.slot(), state))) continue;
+
             final Map<String, String> replacements = new HashMap<>(4);
             replacements.put("%day%", String.valueOf(day.day()));
-            replacements.put("%time%", TimeUtils.fancyTime(CalendarUtils.getMilisUntilDay(entry.getKey())));
-
-            final ClaimStatus status = getClaimStatus(day, claimedDays);
+            replacements.put("%time%", time);
+            final ItemStack item = ItemBuilderUtil.parse(template.clone(), replacements);
             final GuiItem guiItem = switch (status) {
-                case CLAIMED -> new GuiItem(ItemBuilderUtil.parse(day.claimed().clone(), replacements),
-                        event -> fail("error.already-claimed", replacements));
-                case CLAIMABLE -> new GuiItem(ItemBuilderUtil.parse(day.claimable().clone(), replacements),
-                        event -> claim(day, replacements));
-                case UNCLAIMABLE -> new GuiItem(ItemBuilderUtil.parse(day.unclaimable().clone(), replacements),
-                        event -> fail("error.too-early", replacements));
-                case EXPIRED -> new GuiItem(ItemBuilderUtil.parse(day.expired().clone(), replacements),
-                        event -> fail("error.too-late", replacements));
+                case CLAIMED -> new GuiItem(item, event -> fail("error.already-claimed", replacements));
+                case CLAIMABLE -> new GuiItem(item, event -> claim(day, replacements));
+                case UNCLAIMABLE -> new GuiItem(item, event -> fail("error.too-early", replacements));
+                case EXPIRED -> new GuiItem(item, event -> fail("error.too-late", replacements));
             };
-            gui.setItem(day.slot(), guiItem);
+            if (opened) {
+                gui.updateItem(day.slot(), guiItem);
+            } else {
+                gui.setItem(day.slot(), guiItem);
+            }
         }
     }
 
@@ -179,7 +206,8 @@ public class CalendarGui extends GuiFrame {
             fail("error.requirements-fail", replacements);
             return;
         }
-        if (!claiming.compareAndSet(false, true)) return;
+        final int dayNumber = day.day();
+        if (!claimingDays.add(dayNumber)) return;
 
         final UUID uuid = player.getUniqueId();
         final int ipKey = IpUtils.ipKey(player);
@@ -207,48 +235,13 @@ public class CalendarGui extends GuiFrame {
                     return;
                 }
 
-                giveRewards(day, replacements);
+                RewardDelivery.runCommands(player, day);
+                RewardDelivery.deliverItems(uuid, new PendingReward(period, day.day()), List.copyOf(day.rewards()));
                 open();
             } finally {
-                claiming.set(false);
+                claimingDays.remove(dayNumber);
             }
         });
-    }
-
-    private void giveRewards(@NotNull Day day, @NotNull Map<String, String> replacements) {
-        final List<Reward> rewards = List.copyOf(day.rewards());
-        final String playerName = player.getName();
-
-        final List<String> commands = new ArrayList<>();
-        for (Reward reward : rewards) {
-            for (String command : reward.claimCommands()) {
-                commands.add(command.replace("%player%", playerName));
-            }
-        }
-        if (!commands.isEmpty()) {
-            Scheduler.get().run(task -> {
-                for (String command : commands) {
-                    Bukkit.dispatchCommand(Bukkit.getConsoleSender(), AxCalendar.getPlaceholderParser().setPlaceholders(player, command));
-                }
-            });
-        }
-
-        Scheduler.get().run(player, task -> {
-            SoundUtils.playSound(player, CONFIG.getString("sounds.claimed"));
-            final List<ItemStack> items = new ArrayList<>();
-            for (Reward reward : rewards) {
-                for (Map<?, ?> map : reward.claimItems()) {
-                    @SuppressWarnings("unchecked") final Map<Object, Object> itemMap = (Map<Object, Object>) map;
-                    items.add(ItemBuilder.create(itemMap).get());
-                }
-            }
-            if (!items.isEmpty()) ContainerUtils.INSTANCE.addOrDrop(player.getInventory(), items, player.getLocation());
-            for (Reward reward : rewards) {
-                if (reward.message() != null && !reward.message().isBlank()) {
-                    MESSAGEUTILS.sendFormatted(player, CONFIG.getString("prefix") + reward.message(), replacements);
-                }
-            }
-        }, null);
     }
 
     @NotNull

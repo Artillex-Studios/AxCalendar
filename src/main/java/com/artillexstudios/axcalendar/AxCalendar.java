@@ -26,6 +26,7 @@ import com.artillexstudios.axcalendar.gui.impl.CalendarGui;
 import com.artillexstudios.axcalendar.hooks.PlaceholderAPIParser;
 import com.artillexstudios.axcalendar.hooks.Placeholders;
 import com.artillexstudios.axcalendar.libraries.Libraries;
+import com.artillexstudios.axcalendar.rewards.RewardDelivery;
 import com.artillexstudios.axcalendar.utils.CalendarUtils;
 import com.artillexstudios.axcalendar.utils.UpdateNotifier;
 import org.bstats.bukkit.Metrics;
@@ -101,6 +102,7 @@ public final class AxCalendar extends AxPlugin {
             placeholderParser = new Placeholders() {};
         }
 
+        getServer().getPluginManager().registerEvents(new RewardDelivery(), this);
         GuiUpdater.start();
 
         metrics = new AxMetrics(this, 21);

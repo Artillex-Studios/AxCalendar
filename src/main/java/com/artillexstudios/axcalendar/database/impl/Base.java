@@ -2,6 +2,7 @@ package com.artillexstudios.axcalendar.database.impl;
 
 import com.artillexstudios.axcalendar.AxCalendar;
 import com.artillexstudios.axcalendar.database.Database;
+import com.artillexstudios.axcalendar.database.PendingReward;
 import com.artillexstudios.axcalendar.utils.CalendarUtils;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import it.unimi.dsi.fastutil.ints.IntSet;
@@ -13,6 +14,8 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import java.util.logging.Level;
 
@@ -26,6 +29,18 @@ public abstract class Base implements Database {
                 PRIMARY KEY (player_uuid, claim_period, claim_day)
             )
             """;
+    private static final String CREATE_PENDING_TABLE = """
+            CREATE TABLE IF NOT EXISTS axcalendar_pending (
+                player_uuid VARCHAR(36) NOT NULL,
+                claim_period VARCHAR(7) NOT NULL,
+                claim_day INT NOT NULL,
+                PRIMARY KEY (player_uuid, claim_period, claim_day)
+            )
+            """;
+    private static final String ADD_PENDING = "INSERT INTO axcalendar_pending (player_uuid, claim_period, claim_day) VALUES (?, ?, ?)";
+    private static final String LIST_PENDING = "SELECT claim_period, claim_day FROM axcalendar_pending WHERE player_uuid = ?";
+    private static final String REMOVE_PENDING = "DELETE FROM axcalendar_pending WHERE player_uuid = ? AND claim_period = ? AND claim_day = ?";
+    private static final String DELETE_USER_PENDING = "DELETE FROM axcalendar_pending WHERE player_uuid = ?";
     private static final String CREATE_IP_INDEX = "CREATE INDEX idx_axcalendar_claims_ip ON axcalendar_claims (claim_period, claim_day, ip)";
     private static final String LEGACY_PROBE = "SELECT 1 FROM axcalendar_data WHERE 1 = 0";
     private static final String LEGACY_RENAME = "ALTER TABLE axcalendar_data RENAME TO axcalendar_data_legacy";
@@ -44,6 +59,7 @@ public abstract class Base implements Database {
     public void setup() {
         try (Connection connection = getConnection(); Statement statement = connection.createStatement()) {
             statement.execute(CREATE_TABLE);
+            statement.execute(CREATE_PENDING_TABLE);
         } catch (SQLException exception) {
             throw new IllegalStateException("Failed to create the axcalendar_claims table", exception);
         }
@@ -91,7 +107,16 @@ public abstract class Base implements Database {
             statement.setString(2, period);
             statement.setInt(3, day);
             statement.setInt(4, ipKey);
-            return statement.executeUpdate() == 1;
+            if (statement.executeUpdate() != 1) return false;
+            try (PreparedStatement pending = connection.prepareStatement(ADD_PENDING)) {
+                pending.setString(1, uuid.toString());
+                pending.setString(2, period);
+                pending.setInt(3, day);
+                pending.executeUpdate();
+            } catch (SQLException exception) {
+                AxCalendar.getInstance().getLogger().log(Level.WARNING, "Failed to mark a calendar reward as pending", exception);
+            }
+            return true;
         } catch (SQLException exception) {
             final String state = exception.getSQLState();
             if (state == null || !state.startsWith("23")) {
@@ -135,13 +160,45 @@ public abstract class Base implements Database {
 
     @Override
     public boolean reset(@NotNull UUID uuid) {
-        try (Connection connection = getConnection(); PreparedStatement statement = connection.prepareStatement(DELETE_USER)) {
+        try (Connection connection = getConnection();
+             PreparedStatement statement = connection.prepareStatement(DELETE_USER);
+             PreparedStatement pending = connection.prepareStatement(DELETE_USER_PENDING)) {
             statement.setString(1, uuid.toString());
             statement.executeUpdate();
+            pending.setString(1, uuid.toString());
+            pending.executeUpdate();
             return true;
         } catch (SQLException exception) {
             AxCalendar.getInstance().getLogger().log(Level.SEVERE, "Failed to reset calendar claims", exception);
             return false;
+        }
+    }
+
+    @Override
+    @NotNull
+    public List<PendingReward> pendingRewards(@NotNull UUID uuid) {
+        try (Connection connection = getConnection(); PreparedStatement statement = connection.prepareStatement(LIST_PENDING)) {
+            statement.setString(1, uuid.toString());
+            final List<PendingReward> rewards = new ArrayList<>();
+            try (ResultSet resultSet = statement.executeQuery()) {
+                while (resultSet.next()) rewards.add(new PendingReward(resultSet.getString(1), resultSet.getInt(2)));
+            }
+            return rewards;
+        } catch (SQLException exception) {
+            AxCalendar.getInstance().getLogger().log(Level.SEVERE, "Failed to load pending calendar rewards", exception);
+            return List.of();
+        }
+    }
+
+    @Override
+    public void removePendingReward(@NotNull UUID uuid, @NotNull PendingReward reward) {
+        try (Connection connection = getConnection(); PreparedStatement statement = connection.prepareStatement(REMOVE_PENDING)) {
+            statement.setString(1, uuid.toString());
+            statement.setString(2, reward.period());
+            statement.setInt(3, reward.day());
+            statement.executeUpdate();
+        } catch (SQLException exception) {
+            AxCalendar.getInstance().getLogger().log(Level.SEVERE, "Failed to clear a delivered calendar reward, it may be given again on next join", exception);
         }
     }
 }

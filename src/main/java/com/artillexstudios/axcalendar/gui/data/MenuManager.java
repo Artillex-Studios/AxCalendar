@@ -7,19 +7,21 @@ import com.artillexstudios.axcalendar.gui.GuiFrame;
 import com.artillexstudios.axcalendar.gui.impl.CalendarGui;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 
+import java.util.HashMap;
+import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.ConcurrentHashMap;
 
 import static com.artillexstudios.axcalendar.AxCalendar.MENU;
 import static com.artillexstudios.axcalendar.AxCalendar.REWARDS;
 
 public class MenuManager {
-    private static final ConcurrentHashMap<Integer, Day> days = new ConcurrentHashMap<>();
+    private static volatile Map<Integer, Day> days = Map.of();
 
     public static void reload() {
         CalendarGui.closeAll();
+        CalendarGui.clearTemplateCache();
 
-        days.clear();
+        final Map<Integer, Day> loaded = new HashMap<>();
         for (String route : MENU.getBackingDocument().getRoutesAsStrings(false)) {
             Section s = MENU.getSection(route);
             if (s == null) continue;
@@ -49,7 +51,7 @@ public class MenuManager {
                         slots.getInt(idx),
                         new CopyOnWriteArrayList<>()
                 );
-                days.put(i, day);
+                loaded.put(i, day);
                 idx++;
             }
         }
@@ -71,14 +73,15 @@ public class MenuManager {
             );
 
             for (Integer i : dayNum) {
-                Day day = days.get(i);
+                Day day = loaded.get(i);
                 if (day == null) continue;
                 day.rewards().add(reward);
             }
         }
+        days = Map.copyOf(loaded);
     }
 
-    public static ConcurrentHashMap<Integer, Day> getDays() {
+    public static Map<Integer, Day> getDays() {
         return days;
     }
 }
